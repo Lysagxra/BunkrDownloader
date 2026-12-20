@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+import ssl
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import aiohttp
+import certifi
 from bs4 import BeautifulSoup
 
 from src.misc.file_utils import remove_invalid_characters
@@ -161,7 +163,10 @@ async def get_download_info(
     clean_name: bool,
 ) -> tuple:
     """Gather download information (link, filename and date) for the item."""
-    async with aiohttp.ClientSession() as session:
+    ssl_context = ssl.create_default_context(cafile=certifi.where())
+    connector = aiohttp.TCPConnector(ssl=ssl_context)
+
+    async with aiohttp.ClientSession(connector=connector) as session:
         item_download_link = await get_item_download_link(
             session,
             item_url,
