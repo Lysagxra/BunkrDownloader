@@ -17,6 +17,7 @@ from requests import RequestException
 
 from src.config import DOWNLOAD_HEADERS
 from src.enums import CompletedReason, FailedReason, HTTPStatus, SkippedReason
+from src.misc.args_utils import format_size
 from src.misc.bunkr_utils import subdomain_is_offline
 from src.misc.file_utils import (
     append_suffix,
@@ -166,6 +167,10 @@ class MediaDownloader:
             return False
 
         # Attempt to download the file with retries
+        self.live_manager.update_log(
+            event="Downloading",
+            details=f"{self.download_info.filename}",
+        )
         try:
             failed_download = self.attempt_download(final_path)
 
@@ -182,6 +187,11 @@ class MediaDownloader:
 
         self._apply_item_mtime(final_path)
         self.live_manager.update_summary(CompletedReason.DOWNLOAD_SUCCESS)
+        self.live_manager.update_log(
+            event="Download complete",
+            details=f"{self.download_info.filename} "
+            f"({format_size(final_path.stat().st_size)})",
+        )
         return False
 
     # Private methods
@@ -226,6 +236,26 @@ class MediaDownloader:
             return log_and_skip_event(
                 f"No included words found for {self.download_info.filename}.",
             )
+
+        # Check the size limit (--maxSize). One HEAD request; -1 means unknown size.
+        max_size = getattr(self.session_info.args, "max_size", None)
+        if max_size:
+            _, content_length = detect_range_support(
+                self.download_info.download_link,
+                DOWNLOAD_HEADERS,
+            )
+            if content_length > max_size:
+                self.live_manager.update_summary(SkippedReason.SIZE_LIMIT)
+                return log_and_skip_event(
+                    f"{self.download_info.filename} is {format_size(content_length)}, "
+                    f"above --maxSize ({format_size(max_size)}).",
+                )
+            if content_length <= 0:
+                self.live_manager.update_log(
+                    event="Size unknown",
+                    details=f"Server did not report the size of "
+                    f"{self.download_info.filename}; downloading it anyway.",
+                )
 
         # Check if the subdomain is marked as offline
         if (
