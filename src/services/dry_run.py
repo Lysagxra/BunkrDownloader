@@ -37,6 +37,7 @@ _STATUS_LABELS: dict[str, tuple[str, str]] = {
     "already_downloaded": ("Already downloaded", "dim"),
     "filtered_ignore": ("Filtered (ignore list)", "yellow"),
     "filtered_include": ("Filtered (include list)", "yellow"),
+    "filtered_size": ("Filtered (above --maxSize)", "yellow"),
     "unresolved": ("Could not resolve URL", "red"),
     "fetch_failed": ("Failed to fetch page", "red"),
 }
@@ -137,6 +138,9 @@ async def _resolve_item(item_page: str, context: ResolveContext) -> dict:
             DOWNLOAD_HEADERS,
         )
         size = content_length if content_length and content_length > 0 else None
+        max_size = getattr(context.session_info.args, "max_size", None)
+        if max_size and size and size > max_size:
+            return {"filename": filename, "size": size, "status": "filtered_size"}
         return {"filename": filename, "size": size, "status": "would_download"}
 
 
@@ -201,7 +205,11 @@ def _print_dry_run_summary(
     """Print the summary of a dry-run operation."""
     would_download = counts.get("would_download", 0)
     already_downloaded = counts.get("already_downloaded", 0)
-    filtered = counts.get("filtered_ignore", 0) + counts.get("filtered_include", 0)
+    filtered = (
+        counts.get("filtered_ignore", 0)
+        + counts.get("filtered_include", 0)
+        + counts.get("filtered_size", 0)
+    )
     unresolved = counts.get("unresolved", 0) + counts.get("fetch_failed", 0)
 
     console.print(

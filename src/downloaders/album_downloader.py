@@ -189,6 +189,10 @@ class AlbumDownloader:
         # Prefer the date read from the album listing page (confirmed reliable); fall
         # back to whatever get_download_info found on the item's own page.
         item_date = self.album_info.item_dates.get(item_page) or page_item_date
+        self.live_manager.update_log(
+            event="Item resolved",
+            details=f"{item_filename}",
+        )
         return ItemInfo(
             page=item_page,
             filename=item_filename,
