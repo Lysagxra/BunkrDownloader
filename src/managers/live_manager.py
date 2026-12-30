@@ -84,6 +84,14 @@ class LiveManager:
         """Log an event and refreshes the live display."""
         self.logger_table.log(event, details, disable_ui=self.disable_ui)
         if not self.disable_ui:
+            # Print the event above the progress view so the console shows what happens
+            timestamp = datetime.datetime.now().strftime("%H:%M:%S")
+            line = Text.assemble(
+                (f"{timestamp} ", "dim"),
+                (event, "bold"),
+                f" | {details}",
+            )
+            self.live.console.print(line)
             self.live.update(self._render_live_view())
 
     def update_summary(self, task_reason: IntEnum) -> None:

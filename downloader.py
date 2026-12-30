@@ -129,6 +129,10 @@ async def handle_download_process(
             session_info,
             live_manager,
         )
+        live_manager.update_log(
+            event="Album crawled",
+            details=f"{len(item_pages)} item page(s) to process",
+        )
         album_info = AlbumInfo(
             album_id=identifier, item_pages=item_pages, item_dates=item_dates,
         )

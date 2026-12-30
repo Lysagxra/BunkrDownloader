@@ -58,6 +58,7 @@ class SkippedReason(IntEnum):
     INCLUDE_LIST = auto()
     DOMAIN_OFFLINE = auto()
     SERVICE_UNAVAILABLE = auto()
+    SIZE_LIMIT = auto()
 
 TASK_REASON_MAPPING: dict[TaskResult, type[IntEnum]] = {
     TaskResult.COMPLETED: CompletedReason,

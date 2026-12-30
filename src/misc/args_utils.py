@@ -1,9 +1,36 @@
 """Command-line argument parsing and configuration."""
 
-from argparse import ArgumentParser, Namespace
+import re
+from argparse import ArgumentParser, ArgumentTypeError, Namespace
 
 from src.config import DEFAULT_CONNECTIONS, MAX_RETRIES, apply_config_file_defaults
 from src.version import get_version_string
+
+_SIZE_UNITS = {
+    "": 1, "b": 1,
+    "k": 1024, "kb": 1024,
+    "m": 1024 ** 2, "mb": 1024 ** 2,
+    "g": 1024 ** 3, "gb": 1024 ** 3,
+}
+
+
+def parse_size(text: str) -> int:
+    """Convert '500K', '100M', '1.5G' or '2048' into a number of bytes."""
+    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)\s*", text)
+    if not match or match.group(2).lower() not in _SIZE_UNITS:
+        msg = f"invalid size {text!r} (examples: 500K, 100M, 1.5G)"
+        raise ArgumentTypeError(msg)
+    return int(float(match.group(1).replace(",", ".")) * _SIZE_UNITS[match.group(2).lower()])
+
+
+def format_size(num_bytes: float) -> str:
+    """Format a byte count as a human-readable string (e.g. '2.4 MB')."""
+    value = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024:
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TB"
 
 
 def add_common_arguments(parser: ArgumentParser) -> None:
@@ -82,6 +109,17 @@ def add_common_arguments(parser: ArgumentParser) -> None:
         help=(
             "Maximum total download speed in KB/s, shared across all connections "
             "and concurrently downloading files (default: unlimited)."
+        ),
+    )
+    parser.add_argument(
+        "--maxSize", "--max-size",
+        dest="max_size",
+        type=parse_size,
+        default=None,
+        metavar="SIZE",
+        help=(
+            "Skip files larger than SIZE, e.g. 500K, 100M, 1.5G (default: unlimited). "
+            "Files whose size the server does not report are downloaded anyway."
         ),
     )
     parser.add_argument(
