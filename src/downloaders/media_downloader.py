@@ -36,6 +36,7 @@ from .download_utils import (
 
 if TYPE_CHECKING:
     from src.managers.live_manager import LiveManager
+    from src.managers.rate_limiter import RateLimiter
 
 _BACKOFF_FACTOR = 1.5
 _SINGLE_CONNECTION_TIMEOUT = 5
@@ -58,18 +59,7 @@ class MediaDownloader:
         self.retry_config = retry_config
 
     def attempt_download(self, final_path: str) -> bool:
-        """Attempt to download the file, using parallel chunks when supported.
-
-        For sufficiently large files, uses parallel byte-range requests when the server
-        supports them. Each chunk is saved to a separate ``.partN`` file to support
-        resuming. Falls back to a single-connection download when chunking is not
-        applicable. Both download strategies use the same outer retry budget and
-        exponential backoff.
-
-        Returns:
-            True if the download failed, False if it succeeded.
-
-        """
+        """Attempt to download the file, using parallel chunks when supported."""
         num_connections = getattr(self.session_info.args, "connections", 1)
         rate_limiter = self.session_info.rate_limiter
 
@@ -85,67 +75,27 @@ class MediaDownloader:
                     num_connections,
                     supports_range=supports_range,
                 ):
-                    # .partN files are preserved on failure so a future attempt
-                    # resumes instead of restarting.
-                    chunked_failed = save_file_with_chunks(
-                        self.download_info.download_link,
+                    failed = self._download_chunked(
                         final_path,
-                        self.download_info.task,
-                        self.live_manager,
-                        DownloadConfig(
-                            content_length=content_length,
-                            num_connections=num_connections,
-                            headers=DOWNLOAD_HEADERS,
-                            rate_limiter=rate_limiter,
-                        ),
+                        content_length,
+                        num_connections,
+                        rate_limiter,
                     )
-                    if not chunked_failed:
-                        return False
-
-                    # Persistent failure after CHUNK_MAX_RETRIES attempts.
-                    if not self._retry_with_backoff(
-                        attempt,
-                        event="Retrying chunked download",
-                    ):
-                        break
-
-                    continue
-
-                # Resume the single-connection partial independently of chunk files.
-                temp_path = append_suffix(final_path, ".temp")
-                offset = temp_path.stat().st_size if temp_path.exists() else 0
-                headers = {**DOWNLOAD_HEADERS, "Accept-Encoding": "identity"}
-                if offset:
-                    headers["Range"] = f"bytes={offset}-"
-
-                with requests.get(
-                    self.download_info.download_link,
-                    stream=True,
-                    headers=headers,
-                    timeout=_SINGLE_CONNECTION_TIMEOUT,
-                ) as response:
-                    response.raise_for_status()
-                    streaming_failed = save_file_with_progress(
-                        response,
-                        final_path,
-                        self.download_info.task,
-                        self.live_manager,
-                        rate_limiter=rate_limiter,
-                    )
+                    event = "Retrying chunked download"
+                else:
+                    failed = self._download_streaming(final_path, rate_limiter)
+                    event = "Retrying streaming download"
 
             except RequestException as req_err:
                 if not self._handle_request_exception(req_err, attempt):
                     break
+                continue
 
-            else:
-                if not streaming_failed:
-                    return False
+            if not failed:
+                return False
 
-                if not self._retry_with_backoff(
-                    attempt,
-                    event="Retrying streaming download",
-                ):
-                    break
+            if not self._retry_with_backoff(attempt, event=event):
+                break
 
         return True
 
@@ -185,6 +135,55 @@ class MediaDownloader:
         return False
 
     # Private methods
+    def _download_chunked(
+        self,
+        final_path: str,
+        content_length: int,
+        num_connections: int,
+        rate_limiter: RateLimiter,
+    ) -> bool:
+        """Download the file using parallel chunks."""
+        return save_file_with_chunks(
+            self.download_info.download_link,
+            final_path,
+            self.download_info.task,
+            self.live_manager,
+            DownloadConfig(
+                content_length=content_length,
+                num_connections=num_connections,
+                headers=DOWNLOAD_HEADERS,
+                rate_limiter=rate_limiter,
+            ),
+        )
+
+    def _download_streaming(self, final_path: str, rate_limiter: RateLimiter) -> bool:
+        """Download the file using a single connection."""
+        temp_path = append_suffix(final_path, ".temp")
+        offset = temp_path.stat().st_size if temp_path.exists() else 0
+        headers = {
+            **DOWNLOAD_HEADERS,
+            "Accept-Encoding": "identity",
+        }
+
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+
+        with requests.get(
+            self.download_info.download_link,
+            stream=True,
+            headers=headers,
+            timeout=_SINGLE_CONNECTION_TIMEOUT,
+        ) as response:
+            response.raise_for_status()
+
+            return save_file_with_progress(
+                response,
+                final_path,
+                self.download_info.task,
+                self.live_manager,
+                rate_limiter=rate_limiter,
+            )
+
     def _skip_file_download(self, final_path: str) -> bool:
         """Determine whether a file should be skipped during download.
 
@@ -193,6 +192,7 @@ class MediaDownloader:
             - The file's name matches any pattern in the ignore list.
             - The file's name does not match any pattern in the include list.
         """
+
         def log_and_skip_event(reason: str) -> bool:
             """Log the skip reason and updates the task before."""
             self.live_manager.update_log(event="Skipped download", details=reason)

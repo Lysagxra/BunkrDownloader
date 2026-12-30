@@ -32,7 +32,7 @@ STATE_FILE = ".bunkr_state.json"  # The file used to store the download state.
 # API / Status Endpoints
 # ============================
 STATUS_PAGE = "https://status.bunkr.ru/"          # Service status page.
-BUNKR_API = "https://glb-apisign.cdn.cr/sign"     # Signature API endpoint.
+BUNKR_API = "https://sign-1sze5u7f.cdn.cr/sign"   # Signature API endpoint.
 DOWNLOAD_API = "https://dl.bunkr.cr/api/_001_v2"  # Download API endpoint.
 DOWNLOAD_REFERER = "https://dl.bunkrr.cr/"        # Referer used for downloads requests.
 FALLBACK_DOMAIN = "bunkr.cr"                      # Default fallback domain.
