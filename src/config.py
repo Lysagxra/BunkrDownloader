@@ -32,8 +32,9 @@ STATE_FILE = ".bunkr_state.json"  # The file used to store the download state.
 # API / Status Endpoints
 # ============================
 STATUS_PAGE = "https://status.bunkr.ru/"          # Service status page.
-BUNKR_API = "https://sign-1sze5u7f.cdn.cr/sign"   # Signature API endpoint.
+BUNKR_API = "https://sign-1sze5u7f.cdn.cr/sign"   # Fallback signature API endpoint.
 DOWNLOAD_API = "https://dl.bunkr.cr/api/_001_v2"  # Download API endpoint.
+DOWNLOAD_FILE_PAGE = "https://dl.bunkr.cr/file"   # Direct download landing page base.
 DOWNLOAD_REFERER = "https://dl.bunkrr.cr/"        # Referer used for downloads requests.
 FALLBACK_DOMAIN = "bunkr.cr"                      # Default fallback domain.
 
@@ -45,6 +46,10 @@ VALID_SLUG_REGEX = r"^[a-zA-Z0-9_-]+$"                       # Validate media sl
 VALID_CHARACTERS_REGEX = r'[<>:"/\\|?*\x00-\x1f]'            # Validate characters.
 JS_VARS_REGEX = r'var\s+(\w+)\s*=\s*(".*?"|\'.*?\'|[^;]+);'  # Extract JS variable.
 JS_VARS_COMP = re.compile(JS_VARS_REGEX, re.DOTALL)          # Compiled regex.
+SIGN_URL_REGEX = (                                           # Extract signing URL.
+    r"""(?:var|const|let)\s+(?:signUrl|SIGN_SERVICE_URL)\s*=\s*['"]([^'"]+)['"]"""
+)
+SIGN_URL_COMP = re.compile(SIGN_URL_REGEX)                   # Compiled signing regex.
 
 # ============================
 # UI & Table Settings
