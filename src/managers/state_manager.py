@@ -1,13 +1,13 @@
 """Module for persisting per-album crawl/download state across runs.
 
 For very large albums with many paginated pages and hundreds of items, re-running the
-downloader would otherwise re-crawl every album listing page, re-fetch every item page,
-and call the signing API even for files that were already downloaded successfully in a
-previous run.
+downloader would otherwise re-fetch every item page and call the signing API even for
+files that were already downloaded successfully in a previous run.
 
 This module persists a small JSON sidecar file inside the album's download folder so
 that, on a re-run for the same album:
-    - The paginated item-page crawl can be skipped entirely.
+    - The album listing is still refreshed to discover newly added items, while the
+      previously known item pages and their dates are retained.
     - Items already confirmed downloaded (and still present on disk) are recognized
       immediately, without any network round-trip.
 """

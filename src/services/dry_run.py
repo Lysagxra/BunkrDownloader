@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING
 from rich.table import Table
 
 from src.config import DOWNLOAD_HEADERS, KB, MAX_WORKERS
-from src.crawlers.crawler_utils import get_download_info
+from src.crawlers.crawler_utils import get_download_info_with_candidates
 from src.downloaders.download_utils import detect_range_support
 from src.misc.file_utils import (
+    choose_existing_filename,
     matches_ignore_list,
     matches_include_list,
     reserve_unique_filename,
@@ -103,8 +104,12 @@ async def _resolve_item(item_page: str, context: ResolveContext) -> dict:
         if item_soup is None:
             return {"filename": item_page, "size": None, "status": "fetch_failed"}
 
-        download_link, filename, _ = await get_download_info(
-            item_page, item_soup, clean_name=context.session_info.args.clean_name,
+        download_link, filename, _, filename_candidates = (
+            await get_download_info_with_candidates(
+                item_page,
+                item_soup,
+                clean_name=context.session_info.args.clean_name,
+            )
         )
         if not download_link:
             return {"filename": filename, "size": None, "status": "unresolved"}
@@ -116,6 +121,11 @@ async def _resolve_item(item_page: str, context: ResolveContext) -> dict:
                     context.reserved_names,
                 )
                 context.reserved_names.add(filename)
+        else:
+            filename = choose_existing_filename(
+                context.session_info.download_path,
+                filename_candidates,
+            )
 
         filter_status = _get_filter_status(filename, context.session_info.args)
         if filter_status:

@@ -12,10 +12,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.config import MAX_RETRIES, MAX_WORKERS
-from src.crawlers.crawler_utils import get_download_info
+from src.crawlers.crawler_utils import get_download_info_with_candidates
 from src.enums import FailedReason, SkippedReason
 from src.managers.state_manager import save_album_state
-from src.misc.file_utils import reserve_unique_filename, truncate_filename
+from src.misc.file_utils import (
+    choose_existing_filename,
+    reserve_unique_filename,
+    truncate_filename,
+)
 from src.misc.general_utils import fetch_page
 from src.models import (
     AlbumInfo,
@@ -175,7 +179,12 @@ class AlbumDownloader:
     async def _resolve_item_download(self, item_page: str) -> ItemInfo:
         """Resolve the download URL, filename and date for an item page."""
         item_soup = await self._fetch_page_with_retries(item_page)
-        item_download_link, item_filename, page_item_date = await get_download_info(
+        (
+            item_download_link,
+            item_filename,
+            page_item_date,
+            filename_candidates,
+        ) = await get_download_info_with_candidates(
             item_page,
             item_soup,
             clean_name=self.session_info.args.clean_name,
@@ -184,6 +193,15 @@ class AlbumDownloader:
             item_filename = await self._reserve_filename_for_item(
                 item_filename,
                 item_page,
+            )
+        else:
+            cached_filename = (
+                self.download_state.cached_items.get(item_page) or {}
+            ).get("filename") or None
+            item_filename = choose_existing_filename(
+                self.session_info.download_path,
+                filename_candidates,
+                fallback=cached_filename,
             )
 
         # Prefer the date read from the album listing page (confirmed reliable); fall
