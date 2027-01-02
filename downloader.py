@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from typing import TYPE_CHECKING
 
@@ -62,25 +63,48 @@ async def resolve_album_items(
     download_path: str,
     identifier: str,
 ) -> tuple[list[str], dict, dict]:
-    """Resolve album item pages, reusing cached state when available.."""
+    """Resolve album item pages from the live listing, with cache as a fallback.
+
+    The listing is refreshed on every run so newly added items are discovered.
+    Cached download records and dates are retained for items that are still present.
+    If the paginated listing cannot be fetched, the cached item pages are used so a
+    previously interrupted album can still be resumed.
+    """
     if url_info.is_media:
         return [url_info.url], {}, {}
 
     cached_state = load_album_state(download_path)
-    if has_cached_item_pages(cached_state, identifier):
-        return (
-            cached_state["item_pages"],
-            cached_state["items"],
-            cached_state.get("item_dates", {}),
-        )
+    cache_matches = (
+        cached_state is not None and cached_state.get("album_id") == identifier
+    )
+    cached_items = cached_state["items"] if cache_matches else {}
+    cached_dates = cached_state.get("item_dates", {}) if cache_matches else {}
 
     host_page = get_host_page(url_info.url)
-    item_pages, item_dates = await extract_all_album_item_pages(
-        url_info.soup,
-        host_page,
-        url_info.url,
-    )
-    return item_pages, {}, item_dates
+    try:
+        item_pages, item_dates = await extract_all_album_item_pages(
+            url_info.soup,
+            host_page,
+            url_info.url,
+        )
+    except RuntimeError:
+        if has_cached_item_pages(cached_state, identifier):
+            logging.warning(
+                "Could not refresh the album listing; using cached item pages for %s",
+                identifier,
+            )
+            return (
+                cached_state["item_pages"],
+                cached_state["items"],
+                cached_state.get("item_dates", {}),
+            )
+        raise
+
+    merged_dates = {
+        page: item_dates.get(page) or cached_dates.get(page)
+        for page in item_pages
+    }
+    return item_pages, cached_items, merged_dates
 
 
 async def get_item_pages_with_cache(
@@ -89,22 +113,31 @@ async def get_item_pages_with_cache(
     session_info: SessionInfo,
     live_manager: LiveManager,
 ) -> tuple[list[str], dict, dict]:
-    """Resolve album item pages and persist newly discovered state."""
+    """Resolve album item pages and persist the refreshed listing and dates."""
     item_pages, cached_items, item_dates = await resolve_album_items(
         url_info,
         session_info.download_path,
         identifier,
     )
+    # Persist on every run: the live listing may include new pages even when old
+    # download records were reused from the previous state file.
+    save_album_state(
+        session_info.download_path,
+        identifier,
+        item_pages,
+        cached_items,
+        item_dates,
+    )
     if cached_items:
         num_pages = len(item_pages)
         live_manager.update_log(
-            event="Using cached album state",
-            details=f"Reusing {num_pages} previously crawled item page(s)",
+            event="Album listing refreshed",
+            details=(
+                f"Found {num_pages} item page(s); retained {len(cached_items)} "
+                "cached download record(s)."
+            ),
         )
-        return item_pages, cached_items, item_dates
-
-    save_album_state(session_info.download_path, identifier, item_pages, {}, item_dates)
-    return item_pages, {}, item_dates
+    return item_pages, cached_items, item_dates
 
 
 async def handle_download_process(

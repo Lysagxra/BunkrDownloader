@@ -163,6 +163,29 @@ async def get_download_info(
     clean_name: bool,
 ) -> tuple:
     """Gather download information (link, filename and date) for the item."""
+    download_link, filename, item_date, _ = (
+        await get_download_info_with_candidates(
+            item_url,
+            item_soup,
+            clean_name=clean_name,
+        )
+    )
+    return download_link, filename, item_date
+
+
+async def get_download_info_with_candidates(
+    item_url: str,
+    item_soup: BeautifulSoup,
+    *,
+    clean_name: bool,
+) -> tuple:
+    """Gather download info plus every filename this item may already use on disk.
+
+    The preferred filename comes first. Without ``--clean-name`` the current
+    URL-derived name is preferred, while the original item-page filename remains a
+    valid alias for files downloaded by older versions or before the CDN started
+    adding unique suffixes to its media paths.
+    """
     ssl_context = ssl.create_default_context(cafile=certifi.where())
     connector = aiohttp.TCPConnector(ssl=ssl_context)
 
@@ -175,18 +198,40 @@ async def get_download_info(
 
     item_date = get_item_date(item_soup)
     item_filename = get_item_filename(item_soup)
-    if clean_name:
-        return item_download_link, item_filename, item_date
-
     url_based_filename = (
         get_url_based_filename(item_download_link) if item_download_link else None
     )
-    formatted_item_filename = (
-        _format_item_filename(item_filename, url_based_filename)
-        if url_based_filename
-        else item_filename
+    filename_candidates = build_filename_candidates(
+        item_filename,
+        url_based_filename,
+        clean_name=clean_name,
     )
-    return item_download_link, formatted_item_filename, item_date
+    return (
+        item_download_link,
+        filename_candidates[0],
+        item_date,
+        filename_candidates,
+    )
+
+
+def build_filename_candidates(
+    original_filename: str,
+    url_based_filename: str | None,
+    *,
+    clean_name: bool,
+) -> list[str]:
+    """Return the preferred filename followed by valid historical aliases."""
+    if clean_name or not url_based_filename:
+        return [original_filename]
+
+    formatted_filename = _format_item_filename(
+        original_filename,
+        url_based_filename,
+    )
+    candidates = [formatted_filename]
+    if original_filename not in candidates:
+        candidates.append(original_filename)
+    return candidates
 
 
 def _format_item_filename(original_filename: str, url_based_filename: str) -> str:

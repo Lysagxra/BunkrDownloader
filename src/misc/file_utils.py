@@ -185,6 +185,30 @@ def truncate_filename(filename: str) -> str:
     return str(filename_path.with_name(formatted_filename))
 
 
+def choose_existing_filename(
+    download_path: str | Path,
+    candidates: list[str],
+    *,
+    fallback: str | None = None,
+) -> str:
+    """Pick an already-downloaded filename, otherwise the preferred stable name.
+
+    ``candidates`` is ordered by preference. When no candidate exists yet, ``fallback``
+    (usually the filename saved for this item in album state) is kept so pending part
+    files continue to resume and names do not change between runs.
+    """
+    names: list[str] = []
+    for name in ([fallback] if fallback else []) + list(candidates):
+        if name and name not in names:
+            names.append(name)
+
+    for name in names:
+        if (Path(download_path) / truncate_filename(name)).exists():
+            return name
+
+    return fallback or (names[0] if names else "")
+
+
 def reserve_unique_filename(
     filename: str,
     reserved_names: set[str] | None = None,

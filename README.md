@@ -208,6 +208,12 @@ Resume assumes the remote file has not changed; remove its partial files to star
 over if the source was replaced or the server rejects the saved byte range.
 Older partial files named by replacing the original extension are not reused.
 
+Each run refreshes the album listing so newly added items are downloaded without
+discarding cached records for items that are already complete. Existing downloads are
+recognized under both their current URL-derived name and their original item-page
+filename, so deleting `.bunkr_state.json` is no longer needed to pick up new items and
+does not cause older files to be fetched again.
+
 ### Session and diagnostic logs
 
 Both entry points accept `--session-id <id>` to write structured session entries
